@@ -1,5 +1,7 @@
 # jellyfin-newsletter
 
+## Description
+Automatic Jellyfin newsletter featuring new films and TV series episodes – as a Docker container, sent via SMTP.
 ## Setup
 
 1. Copy `.env.example` to `.env`.
