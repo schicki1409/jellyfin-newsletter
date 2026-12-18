@@ -7,7 +7,7 @@ services:
       - ./newsletter.py:/app/newsletter.py:ro
       - ./out:/out
     environment:
-      TZ: "Europe/Berlin"
+      TZ: "${TZ:-Europe/Berlin}"
       JELLYFIN_URL: "${JELLYFIN_URL:?Bitte JELLYFIN_URL in .env setzen}"
       JELLYFIN_API_KEY: "${JELLYFIN_API_KEY:?Bitte JELLYFIN_API_KEY in .env setzen}"
       JELLYFIN_PUBLIC_URL: "${JELLYFIN_PUBLIC_URL:-}"
@@ -19,7 +19,9 @@ services:
       MAIL_FROM: "${MAIL_FROM:?Bitte MAIL_FROM in .env setzen}"
       MAIL_TO: "${MAIL_TO:?Bitte MAIL_TO in .env setzen}"
       DAYS: "${DAYS:-7}"
+      MAX_ITEMS: "${MAX_ITEMS:-40}"
+      MAIL_SUBJECT: "${MAIL_SUBJECT:-Neu auf Jellyfin}"
       SEND_WEEKDAY: "${SEND_WEEKDAY:-5}"
       SEND_HOUR: "${SEND_HOUR:-13}"
-      #PREVIEW_PATH: "/out/preview.html"
-      #RUN_ONCE: "true"
+      RUN_ONCE: "${RUN_ONCE:-false}"
+      PREVIEW_PATH: "${PREVIEW_PATH:-}"

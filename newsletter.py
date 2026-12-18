@@ -37,16 +37,16 @@ SMTP_PASS = env("SMTP_PASS", "")
 SMTP_SECURITY = env("SMTP_SECURITY", "starttls").lower()  # starttls | ssl | none
 MAIL_FROM = env("MAIL_FROM", required=True)
 MAIL_TO = [a.strip() for a in env("MAIL_TO", required=True).split(",") if a.strip()]
-SEND_WEEKDAY = int(env("SEND_WEEKDAY", "6"))  # 0=Mo ... 6=So
-SEND_HOUR = int(env("SEND_HOUR", "18"))
+SEND_WEEKDAY = int(env("SEND_WEEKDAY", "5"))  # 0=Mo ... 6=So
+SEND_HOUR = int(env("SEND_HOUR", "13"))
 RUN_ONCE = env("RUN_ONCE", "false").lower() == "true"
 PREVIEW_PATH = env("PREVIEW_PATH", "")  # wenn gesetzt: HTML-Vorschau schreiben, nichts senden
 
 
 def jf(path, params=None, raw=False):
     params = dict(params or {})
-    params["api_key"] = API_KEY
-    url = f"{JF}{path}?" + urllib.parse.urlencode(params)
+    query = urllib.parse.urlencode(params)
+    url = f"{JF}{path}" + (f"?{query}" if query else "")
     req = urllib.request.Request(url, headers={"X-Emby-Token": API_KEY, "Authorization": f'MediaBrowser Token="{API_KEY}"'})
     with urllib.request.urlopen(req, timeout=30) as resp:
         data = resp.read()
