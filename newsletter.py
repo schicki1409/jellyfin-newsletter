@@ -41,6 +41,47 @@ SEND_WEEKDAY = int(env("SEND_WEEKDAY", "5"))  # 0=Mo ... 6=So
 SEND_HOUR = int(env("SEND_HOUR", "13"))
 RUN_ONCE = env("RUN_ONCE", "false").lower() == "true"
 PREVIEW_PATH = env("PREVIEW_PATH", "")  # wenn gesetzt: HTML-Vorschau schreiben, nichts senden
+HISTORY_PATH = env("HISTORY_PATH", "newsletter-history.json")
+SPLASHSCREEN_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "splashscreen.png")
+
+
+class History:
+    def __init__(self, path):
+        self.path = os.fspath(path) if path else ""
+        self.sent = set()
+        if not self.path:
+            return
+        try:
+            with open(self.path, encoding="utf-8") as f:
+                data = json.load(f)
+            if not isinstance(data, dict):
+                raise ValueError("invalid history format")
+            sent = data.get("sent", [])
+            if not isinstance(sent, list) or not all(isinstance(item, str) for item in sent):
+                raise ValueError("invalid history format")
+            self.sent = set(sent)
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError) as exc:
+            raise SystemExit(f"Historie unter {self.path} nicht lesbar: {exc}")
+
+    def contains(self, kind, item_id):
+        return f"{kind}:{item_id}" in self.sent
+
+    def add(self, kind, item_id):
+        self.sent.add(f"{kind}:{item_id}")
+
+    def save(self):
+        if not self.path:
+            return
+        directory = os.path.dirname(self.path)
+        if directory:
+            os.makedirs(directory, exist_ok=True)
+        temp_path = f"{self.path}.tmp"
+        with open(temp_path, "w", encoding="utf-8") as f:
+            json.dump({"version": 1, "sent": sorted(self.sent)}, f, ensure_ascii=False, indent=2)
+            f.write("\n")
+        os.replace(temp_path, self.path)
 
 
 def jf(path, params=None, raw=False):
@@ -64,7 +105,33 @@ def poster(item_id):
         return None
 
 
-def fetch_new():
+def image_subtype(data):
+    return "png" if data.startswith(b"\x89PNG\r\n\x1a\n") else "jpeg"
+
+
+def load_banner(images):
+    if not os.path.isfile(SPLASHSCREEN_PATH):
+        return ""
+    try:
+        with open(SPLASHSCREEN_PATH, "rb") as f:
+            data = f.read()
+    except OSError as exc:
+        print(f"Banner konnte nicht gelesen werden: {exc}", file=sys.stderr)
+        return ""
+    if image_subtype(data) != "png":
+        print("Banner ist kein PNG und wird übersprungen.", file=sys.stderr)
+        return ""
+    cid = make_msgid(domain="jellyfin")
+    images[cid] = data
+    return (
+        f'<tr><td style="padding:0 0 18px">'
+        f'<img src="cid:{cid[1:-1]}" width="592" alt="Newsletter banner" '
+        f'style="display:block;width:100%;max-width:592px;height:auto;border-radius:8px">'
+        f'</td></tr>'
+    )
+
+
+def fetch_new(history):
     since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=DAYS)
     res = jf("/Items", {
         "Recursive": "true",
@@ -78,11 +145,16 @@ def fetch_new():
     for it in res.get("Items", []):
         if parse_date(it["DateCreated"]) < since:
             break
+        item_id = it["Id"]
         if it["Type"] == "Movie":
-            movies.append(it)
+            if not history.contains("movie", item_id):
+                movies.append(it)
         elif it["Type"] == "Episode" and it.get("SeriesId"):
-            entry = shows.setdefault(it["SeriesId"], {"name": it.get("SeriesName", "?"), "eps": []})
+            if history.contains("episode", item_id):
+                continue
+            entry = shows.setdefault(it["SeriesId"], {"name": it.get("SeriesName", "?"), "eps": [], "ids": []})
             entry["eps"].append((it.get("ParentIndexNumber") or 0, it.get("IndexNumber") or 0))
+            entry["ids"].append(item_id)
     if shows:
         details = jf("/Items", {
             "Ids": ",".join(shows),
@@ -156,11 +228,11 @@ def card(item, title, subtitle, cid):
 </td></tr></table></td></tr>"""
 
 
-def build():
-    movies, shows = fetch_new()
-    entries = []  # (section, item, title, subtitle)
+def build(history):
+    movies, shows = fetch_new(history)
+    entries = []  # (section, item, title, subtitle, history keys)
     for m in movies:
-        entries.append(("Neue Filme", m, m["Name"], meta_line(m)))
+        entries.append(("Neue Filme", m, m["Name"], meta_line(m), [("movie", m["Id"])]))
     for sid, s in shows.items():
         item = s.get("item")
         if not item:
@@ -168,13 +240,14 @@ def build():
         sub = episode_summary(s["eps"])
         if meta_line(item):
             sub += " | " + meta_line(item)
-        entries.append(("Neue Serien & Folgen", item, s["name"], sub))
+        keys = [("episode", episode_id) for episode_id in s["ids"]]
+        entries.append(("Neue Serien & Folgen", item, s["name"], sub, keys))
     entries = entries[:MAX_ITEMS]
     if not entries:
         return None
 
     images, body, plain, section = {}, [], [], None
-    for sec, item, title, sub in entries:
+    for sec, item, title, sub, _ in entries:
         if sec != section:
             section = sec
             body.append(f'<tr><td style="padding:18px 0 4px;font-family:Arial,sans-serif;'
@@ -188,20 +261,23 @@ def build():
         body.append(card(item, title, sub, cid[1:-1] if cid else None))
         plain.append(f"- {title} ({sub})")
 
+    banner_html = load_banner(images)
     today = dt.date.today().strftime("%d.%m.%Y")
     page = f"""<!doctype html><html><body style="margin:0;background:#12141a">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#12141a"><tr><td align="center">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;padding:24px">
+{banner_html}
 <tr><td style="font-family:Arial,sans-serif;font-size:26px;color:#fff;font-weight:bold">{html.escape(SUBJECT)}</td></tr>
 <tr><td style="font-family:Arial,sans-serif;font-size:13px;color:#9aa3b5;padding-bottom:8px">Neuzugänge der letzten {DAYS} Tage · {today}</td></tr>
 {''.join(body)}
 </table></td></tr></table></body></html>"""
-    return page, "\n".join(plain), images
+    history_keys = [key for entry in entries for key in entry[4]]
+    return page, "\n".join(plain), images, history_keys
 
 
 def write_preview(page, images):
     for cid, data in images.items():
-        uri = "data:image/jpeg;base64," + base64.b64encode(data).decode()
+        uri = f"data:image/{image_subtype(data)};base64," + base64.b64encode(data).decode()
         page = page.replace(f"cid:{cid[1:-1]}", uri)
     with open(PREVIEW_PATH, "w", encoding="utf-8") as f:
         f.write(page)
@@ -217,7 +293,7 @@ def send(page, plain, images):
     msg.add_alternative(page, subtype="html")
     html_part = msg.get_payload()[1]
     for cid, data in images.items():
-        html_part.add_related(data, maintype="image", subtype="jpeg", cid=cid)
+        html_part.add_related(data, maintype="image", subtype=image_subtype(data), cid=cid)
 
     ctx = ssl.create_default_context()
     if SMTP_SECURITY == "ssl":
@@ -245,16 +321,21 @@ def preflight():
 
 
 def run():
+    history = History(HISTORY_PATH)
     preflight()
-    result = build()
+    result = build(history)
     if result is None:
-        print("Keine Neuzugänge – keine Mail.")
+        print("Keine neuen Neuzugänge – keine Mail.")
         return
-    page, plain, images = result
+    page, plain, images, history_keys = result
     if PREVIEW_PATH:
         write_preview(page, images)
     else:
         send(page, plain, images)
+        for kind, item_id in history_keys:
+            history.add(kind, item_id)
+        history.save()
+        print(f"Historie aktualisiert: {len(history_keys)} Einträge.")
 
 
 def next_run():

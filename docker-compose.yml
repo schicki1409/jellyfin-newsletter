@@ -5,7 +5,9 @@ services:
     restart: "always"
     volumes:
       - ./newsletter.py:/app/newsletter.py:ro
+      - ./splashscreen.png:/app/splashscreen.png:ro
       - ./out:/out
+      - ./data:/data
     environment:
       TZ: "${TZ:-Europe/Berlin}"
       JELLYFIN_URL: "${JELLYFIN_URL:?Bitte JELLYFIN_URL in .env setzen}"
@@ -25,3 +27,4 @@ services:
       SEND_HOUR: "${SEND_HOUR:-13}"
       RUN_ONCE: "${RUN_ONCE:-false}"
       PREVIEW_PATH: "${PREVIEW_PATH:-}"
+      HISTORY_PATH: "${HISTORY_PATH:-/data/newsletter-history.json}"

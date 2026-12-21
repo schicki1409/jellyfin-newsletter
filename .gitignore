@@ -1,5 +1,7 @@
 .env
 out/
+data/
+newsletter-history.json*
 __pycache__/
 *.pyc
 .DS_Store

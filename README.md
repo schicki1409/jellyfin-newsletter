@@ -6,6 +6,8 @@ Automatic Jellyfin newsletter featuring new movies and TV series episodes – as
 
 - Finds movies and episodes added during the last `DAYS` days.
 - Groups new episodes by series and season.
+- Remembers sent movies and individual episodes to prevent duplicate entries.
+- Embeds an optional PNG banner from `splashscreen.png`.
 - Sends an HTML email with posters and a plain-text alternative.
 - Supports weekly scheduling, single runs, and HTML previews.
 
@@ -49,6 +51,19 @@ The container sends on the configured weekday and hour. Logs are available with 
 | `TZ` | `Europe/Berlin` | Container timezone. |
 | `RUN_ONCE` | `false` | Set to `true` to run once and exit. |
 | `PREVIEW_PATH` | empty | Write an HTML preview to this path instead of sending email. |
+| `HISTORY_PATH` | `newsletter-history.json` | Persistent history file; Compose uses `/data/newsletter-history.json`. |
+
+## Send history
+
+Sent movie and episode IDs are stored in `HISTORY_PATH`. With Docker Compose, the file is `./data/newsletter-history.json` on the host. Keep the `./data` directory to avoid duplicates. Previews do not change the history. The first run after enabling history can still include items sent before history was enabled.
+
+## Banner
+
+A 640×120 placeholder is included as `splashscreen.png`. Replace it in the repository root with your own PNG banner. The banner is embedded at the top of the HTML newsletter and in previews. If the file is missing, the newsletter is sent without a banner. After replacing the file, rebuild and recreate the container:
+
+```sh
+docker compose up -d --build --force-recreate
+```
 
 ## Preview and single runs
 
